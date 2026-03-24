@@ -1,0 +1,5 @@
+[
+null,
+{"id":1,"battlerName":"11111battle","characterIndex":0,"characterName":"111","classId":3,"equips":[0,0,0,0,0],"faceIndex":0,"faceName":"11","traits":[],"initialLevel":1,"maxLevel":99,"name":"Evan","nickname":"","note":"","profile":""},
+{"id":2,"battlerName":"777Fight","characterIndex":0,"characterName":"777Walking","classId":1,"equips":[0,0,0,0,0],"faceIndex":0,"faceName":"777","traits":[],"initialLevel":1,"maxLevel":99,"name":"Sin","nickname":"","note":"","profile":""}
+]
