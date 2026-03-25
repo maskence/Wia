@@ -1,5 +1,6 @@
 Cahier des charges:
-Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat en grille. Les ennemis agirant en tours par tours en se déplaçant sur une grille Case par Case sur la map et pourront s’attaquer. Des events representeront les ennemis et devront donc pouvoir être identifié comme tel et incorporer des donnés de Stats et d’equipement.Ce mode combat sera accessible depuis un mode d’exploration, celui par defaut, via l'usage d'Event, des triggers programmable dans RPGMAKERMZ
+Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat en grille. Les ennemis agissant en tours par tours en se déplaçant sur une grille Case par Case sur la map et pourront s’attaquer. Des events représenteront les ennemis et devront donc pouvoir être identifié comme tel et incorporer des donnés de Stats et d’équipement. Ce mode combat sera accessible depuis un mode d’exploration, celui par défaut, via l'usage d'Event, des triggers programmable dans RPGMAKERMZ.
+
 
 Faire un système de relations affecté par la proximité des joueurs dans les combats ou des actions prècises, soins ou autres effets positifs. 
 
