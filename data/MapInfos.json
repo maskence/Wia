@@ -5,6 +5,6 @@ null,
 {"id":3,"expanded":true,"name":"Colony Check","order":4,"parentId":0,"scrollX":619,"scrollY":348},
 {"id":4,"expanded":false,"name":"Small colony","order":5,"parentId":3,"scrollX":757,"scrollY":660},
 {"id":5,"expanded":false,"name":"Casino","order":3,"parentId":1,"scrollX":619,"scrollY":340},
-{"id":6,"expanded":true,"name":"Colony Entry","order":6,"parentId":3,"scrollX":619,"scrollY":480},
+{"id":6,"expanded":true,"name":"Colony Entry","order":6,"parentId":3,"scrollX":598.8,"scrollY":480},
 {"id":7,"expanded":false,"name":"MAP007","order":7,"parentId":6,"scrollX":619,"scrollY":348}
 ]
