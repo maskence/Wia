@@ -15,3 +15,6 @@ pnpm-debug.log*
 
 # Generic local logs
 *.log
+
+# RPG Maker save files (binary, conflict-prone, not useful in version control)
+save/
