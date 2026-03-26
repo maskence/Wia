@@ -1,17 +1,18 @@
 Cahier des charges:
-Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat (fire emblème) et un mode exploration via l'usage d'Event, des triggers programmable dans RPGMAKERMZ
+Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat en grille. Les ennemis agissant en tours par tours en se déplaçant sur une grille Case par Case sur la map et pourront s’attaquer. Des events représenteront les ennemis et devront donc pouvoir être identifié comme tel et incorporer des donnés de Stats et d’équipement. Ce mode combat sera accessible depuis un mode d’exploration, celui par défaut, via l'usage d'Event, des triggers programmable dans RPGMAKERMZ.
 
-Faire un système de relations a la fire emblem. 
 
-Faire un système de Triangle d'Armes.
+Faire un système de relations affecté par la proximité des joueurs dans les combats ou des actions prècises, soins ou autres effets positifs. 
+
+Faire un système de Triangle d'Armes : A<B<C<A<B<C ainsi de suite. 
 
 
 
 
 
 Lore magic:
-Les muscari descendent d'une ancienne civilisation de metamorphe, mais maintenant ce sont des mulâtres et possèdent des traits animaux et des métamorphoses limités.
+Les muscari ( Beast Class) descendent d'une ancienne civilisation de métamorphe, mais maintenant ce sont des mulâtres et possèdent des traits animaux et des métamorphoses limités.
 
-Les personnes n'ayant pas d'ames ne sont pas detectés par les IA
+Le portefeuille des personnes n'ayant pas d’âmes ne sont pas detectés par les IA
 
-Tous les bots sont programmés pour investir dans la crypto.
+Tous les bots sont programmés pour investir dans la crypto. (Blague)
