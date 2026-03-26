@@ -146,9 +146,14 @@
                 if (!$gameMap.isPassable(cur.x, cur.y, dir))        continue;  // can exit cur tile
                 if (!$gameMap.isPassable(nx, ny, DIR_REV[dir]))     continue;  // can enter dest tile
 
-                // Enemies block ally movement (and vice-versa); allies can pass through allies
+                // Enemies block movement; allies can pass through allies
                 const occ = occupantAt(nx, ny, unit);
                 if (occ && occ.team !== unit.team) continue;
+
+                // Regular (non-tactical) map events that aren't through also block movement
+                const tacticalIds = new Set(getState().units.map(u => u.eventId));
+                const blocked = $gameMap.eventsXyNt(nx, ny).some(e => !tacticalIds.has(e.eventId()));
+                if (blocked) continue;
 
                 dist[key]    = cur.d + 1;
                 parents[key] = { x: cur.x, y: cur.y, dir };
