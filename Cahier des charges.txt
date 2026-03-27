@@ -4,7 +4,8 @@ Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat en gr
 
 Faire un système de relations affecté par la proximité des joueurs dans les combats ou des actions prècises, soins ou autres effets positifs. 
 
-Faire un système de Triangle d'Armes : A<B<C<A<B<C ainsi de suite. 
+Faire un système d’avantage sur les chances de toucher et d’esquiver en fonction des types de degats qu’infligeront l’attaquant et le defenseur : Exemple : Slash<Pierce<Blunt -
+ 
 
 
 
