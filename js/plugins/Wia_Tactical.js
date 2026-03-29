@@ -86,6 +86,7 @@
             moveTiles:   [],    // [{ x, y }]
             moveParents: {},    // "x,y" -> { x, y, dir }
             attackTiles: [],    // [{ x, y, unit }]
+            emptySlotIds: [],   // ally deployment slots with no party member
             enemyQueue:  [],    // enemies still to act this phase
             enemyTimer:  0,
             pendingAttackTarget: null,  // queued auto-attack (Fire Emblem click flow)
@@ -294,7 +295,10 @@
             if (tags.team === "ally") {
                 const battler = members[tags.partyIndex];
                 if (!battler) {
-                    console.warn(`Wia_Tactical: no party member at index ${tags.partyIndex} for event ${ev.eventId()} — is the party set up?`);
+                    // No party member for this slot — hide it and make it passable
+                    ev.setOpacity(0);
+                    ev.setThrough(true);
+                    s.emptySlotIds.push(ev.eventId());
                     continue;
                 }
                 // Override the deployment slot's sprite with the actor's own sprite
@@ -328,6 +332,11 @@
         s._savedFollowerOpacities.forEach((op, i) => {
             if (followers[i]) followers[i].setOpacity(op);
         });
+        // Restore empty deployment slots
+        for (const id of s.emptySlotIds) {
+            const ev = $gameMap.event(id);
+            if (ev) { ev.setOpacity(255); ev.setThrough(false); }
+        }
         // Restore deployment slot sprites to their original images
         for (const u of s.units) {
             if (u.origImage) {
