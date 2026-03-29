@@ -88,6 +88,7 @@
             attackTiles: [],    // [{ x, y, unit }]
             enemyQueue:  [],    // enemies still to act this phase
             enemyTimer:  0,
+            pendingAttackTarget: null,  // queued auto-attack (Fire Emblem click flow)
             lastMessage:  "",
             messageTimer: 0,
             version:     0,
@@ -211,6 +212,60 @@
         return tiles;
     }
 
+    // All enemies reachable from any tile in reachableTiles (or current tile).
+    // Used to paint the red overlay during selectMove.
+    function buildRangeAttackTiles(unit, reachableTiles) {
+        const s  = getState();
+        const ev = $gameMap.event(unit.eventId);
+        if (!ev) return [];
+        const reachableKeys = new Set(reachableTiles.map(t => `${t.x},${t.y}`));
+        reachableKeys.add(`${ev.x},${ev.y}`);
+        const result = [];
+        for (const u of s.units) {
+            if (!u.alive || u.team === unit.team) continue;
+            const uev = $gameMap.event(u.eventId);
+            if (!uev) continue;
+            const inRange = DIRS.some(dir =>
+                reachableKeys.has(`${uev.x + DIR_DX[dir]},${uev.y + DIR_DY[dir]}`)
+            );
+            if (inRange) result.push({ x: uev.x, y: uev.y, unit: u });
+        }
+        return result;
+    }
+
+    // Returns the best tile adjacent to `enemy` that the unit can reach
+    // (using the already-computed s.moveTiles / s.moveParents from selectUnit).
+    // Returns { tile, stayInPlace } or null if out of combined range.
+    function findBestAttackPosition(unit, enemy) {
+        const s   = getState();
+        const ev  = $gameMap.event(unit.eventId);
+        const tev = $gameMap.event(enemy.eventId);
+        if (!ev || !tev) return null;
+
+        const reachableKeys = new Set(s.moveTiles.map(t => `${t.x},${t.y}`));
+        reachableKeys.add(`${ev.x},${ev.y}`);  // current tile always reachable
+
+        const candidates = [];
+        for (const dir of DIRS) {
+            const ax = tev.x + DIR_DX[dir];
+            const ay = tev.y + DIR_DY[dir];
+            if (!reachableKeys.has(`${ax},${ay}`)) continue;
+            // Can't land on a tile already occupied by another unit
+            const occ = s.units.find(u => {
+                if (u === unit || !u.alive) return false;
+                const uev = $gameMap.event(u.eventId);
+                return uev && uev.x === ax && uev.y === ay;
+            });
+            if (!occ) candidates.push({ x: ax, y: ay });
+        }
+
+        if (!candidates.length) return null;
+
+        // Prefer the unit's current tile if it's already adjacent (no walk needed)
+        const stay = candidates.find(c => c.x === ev.x && c.y === ev.y);
+        return { tile: stay || candidates[0], stayInPlace: !!stay };
+    }
+
     // =========================================================================
     // Combat: start / end
     // =========================================================================
@@ -272,6 +327,7 @@
         const { tiles, parents } = buildReachable(unit);
         s.moveTiles   = tiles;
         s.moveParents = parents;
+        s.attackTiles = buildRangeAttackTiles(unit, tiles);
         s.phase = "selectMove";
         bump();
     }
@@ -281,6 +337,8 @@
         s.activeUnit  = null;
         s.moveTiles   = [];
         s.moveParents = {};
+        s.attackTiles = [];
+        s.pendingAttackTarget = null;
         s.phase = "selectUnit";
         bump();
     }
@@ -302,6 +360,20 @@
         s.moveTiles   = [];
         s.moveParents = {};
         s.attackTiles = buildAttackTiles(s.activeUnit);
+
+        // Fire Emblem flow: player clicked an enemy directly → auto-attack on arrival
+        if (s.pendingAttackTarget) {
+            const target = s.pendingAttackTarget;
+            s.pendingAttackTarget = null;
+            const isAdj = s.attackTiles.some(t => t.unit === target && target.alive);
+            if (isAdj) {
+                executeAttack(s.activeUnit, target);
+                if (s.active) finishUnitTurn();
+                return;
+            }
+            // Target died or moved out of range — fall through to normal action menu
+        }
+
         s.phase = "selectAction";
         bump();
     }
@@ -313,6 +385,7 @@
         s.moveTiles   = [];
         s.moveParents = {};
         s.attackTiles = [];
+        s.pendingAttackTarget = null;
 
         const allMoved = s.units.filter(u => u.team === "ally" && u.alive).every(u => u.moved);
         if (allMoved) {
@@ -330,6 +403,10 @@
     function executeAttack(attacker, defender) {
         const s = getState();
         const action = new Game_Action(attacker.battler);
+        // Game_Action normally resolves the subject via $gameActors / $gameTroop.
+        // Our enemy battlers are standalone instances not stored in either,
+        // so we override subject() to return the battler directly.
+        action.subject = () => attacker.battler;
         action.setAttack();
         action.apply(defender.battler);
 
@@ -493,8 +570,28 @@
                 const ev2 = $gameMap.event(u.eventId);
                 return ev2 && ev2.x === x && ev2.y === y;
             });
-            if (other) selectUnit(other);
-            else cancelSelect();
+            if (other) { selectUnit(other); return; }
+
+            // Click an enemy within move+attack range → auto-move and attack
+            const clickedEnemy = s.units.find(u => {
+                if (!u.alive || u.team === s.activeUnit.team) return false;
+                const uev = $gameMap.event(u.eventId);
+                return uev && uev.x === x && uev.y === y;
+            });
+            if (clickedEnemy) {
+                const result = findBestAttackPosition(s.activeUnit, clickedEnemy);
+                if (result) {
+                    s.pendingAttackTarget = clickedEnemy;
+                    if (result.stayInPlace) {
+                        beginSelectAction();  // already adjacent, attack immediately
+                    } else {
+                        moveUnit(s.activeUnit, result.tile.x, result.tile.y);
+                    }
+                    return;
+                }
+            }
+
+            cancelSelect();
 
         } else if (s.phase === "selectTarget") {
             const target = s.attackTiles.find(t => t.x === x && t.y === y);
@@ -642,6 +739,127 @@
     };
 
     // =========================================================================
+    // Window_TacticalUnitCard
+    // Top-right card: compact by default (portrait + name + HP).
+    // Right-clicking a unit expands it downward to show all combat stats.
+    // =========================================================================
+
+    function Window_TacticalUnitCard() { this.initialize(...arguments); }
+    Window_TacticalUnitCard.prototype = Object.create(Window_Base.prototype);
+    Window_TacticalUnitCard.prototype.constructor = Window_TacticalUnitCard;
+
+    Window_TacticalUnitCard.prototype.initialize = function(rect, expandedH) {
+        Window_Base.prototype.initialize.call(this, rect);
+        this._unit        = null;
+        this._cachedHp    = null;
+        this._expanded    = false;
+        this._compactH    = rect.height;
+        this._expandedH   = expandedH;
+        this.hide();
+    };
+
+    Window_TacticalUnitCard.prototype.setUnit = function(unit) {
+        const hp = unit?.battler?.hp ?? null;
+        if (this._unit === unit && this._cachedHp === hp) return;
+        if (this._unit !== unit && this._expanded) this._setExpanded(false); // collapse on unit switch
+        this._unit     = unit;
+        this._cachedHp = hp;
+        this.refresh();
+    };
+
+    Window_TacticalUnitCard.prototype.toggleExpand = function() {
+        if (!this._unit?.battler) return;
+        this._setExpanded(!this._expanded);
+    };
+
+    Window_TacticalUnitCard.prototype.collapse = function() {
+        if (this._expanded) this._setExpanded(false);
+    };
+
+    Window_TacticalUnitCard.prototype._setExpanded = function(expanded) {
+        this._expanded = expanded;
+        const h = expanded ? this._expandedH : this._compactH;
+        this.move(this.x, this.y, this.width, h);
+        this.createContents();
+        this.refresh();
+    };
+
+    Window_TacticalUnitCard.prototype.refresh = function() {
+        this.contents.clear();
+        const unit = this._unit;
+        if (!unit?.battler) { this.hide(); return; }
+        this.show();
+
+        const b    = unit.battler;
+        const lh   = this.lineHeight();
+        // Portrait fills the compact section height regardless of expansion
+        const faceW = 80;
+        const faceH = this._compactH - this.padding * 2;
+        const textX = faceW + 8;
+        const textW = this.innerWidth - textX;
+
+        // Portrait
+        if (b.isActor()) {
+            const bmp = ImageManager.loadFace(b.faceName());
+            if (bmp.isReady()) {
+                const pw = ImageManager.faceWidth, ph = ImageManager.faceHeight;
+                const sx = (b.faceIndex() % 4) * pw;
+                const sy = Math.floor(b.faceIndex() / 4) * ph;
+                this.contents.blt(bmp, sx, sy, pw, ph, 0, 0, faceW, faceH);
+            }
+        } else {
+            this.contents.fillRect(0, 0, faceW, faceH, "#333333");
+            this.drawText("?", 0, (faceH - lh) / 2, faceW, "center");
+        }
+
+        // Name
+        this.drawText(b.name(), textX, 0, textW);
+
+        // HP bar
+        const barY = lh + 2, barH = 16;
+        const ratio    = Math.max(0, Math.min(1, b.hp / b.mhp));
+        const barColor = ratio > 0.5 ? "#4caf50" : ratio > 0.25 ? "#ff9800" : "#e53935";
+        this.contents.fillRect(textX, barY, textW,                     barH, "#111111");
+        this.contents.fillRect(textX, barY, Math.floor(textW * ratio), barH, barColor);
+
+        // HP value
+        this.changeTextColor(ColorManager.normalColor());
+        this.drawText(`${b.hp} / ${b.mhp}`, textX, barY + barH + 2, textW);
+        this.resetTextColor();
+
+        if (!this._expanded) return;
+
+        // Divider
+        const divY = faceH + 8;
+        this.contents.fillRect(0, divY, this.innerWidth, 1, "#555555");
+
+        // Level (actors only) — shown in expanded section
+        if (b.isActor()) {
+            this.changeTextColor(ColorManager.systemColor());
+            this.drawText("Lv " + b.level, 0, divY + 4, this.innerWidth, "right");
+            this.resetTextColor();
+        }
+
+        // Stats grid: ATK / DEF / MAT / MDF / AGI / LUK
+        const statsY = divY + lh;
+        const colW   = Math.floor(this.innerWidth / 2);
+        const stats  = [
+            ["ATK", b.atk], ["DEF", b.def],
+            ["MAT", b.mat], ["MDF", b.mdf],
+            ["AGI", b.agi], ["LUK", b.luk],
+        ];
+        for (let i = 0; i < stats.length; i++) {
+            const [label, value] = stats[i];
+            const x = (i % 2) * colW;
+            const y = statsY + Math.floor(i / 2) * lh;
+            this.changeTextColor(ColorManager.systemColor());
+            this.drawText(label, x, y, colW * 0.55);
+            this.resetTextColor();
+            this.drawText(String(value), x + colW * 0.55, y, colW * 0.45, "right");
+        }
+    };
+
+    // =========================================================================
     // Scene_Map: windows
     // =========================================================================
 
@@ -649,9 +867,11 @@
     Scene_Map.prototype.createAllWindows = function() {
         _Scene_Map_createAllWindows.call(this);
 
-        // HUD banner at top
+        // HUD banner at the bottom
         const hudH = this.calcWindowHeight(1, false);
-        this._wiaHUD = new Window_TacticalHUD(new Rectangle(0, 0, Graphics.boxWidth, hudH));
+        this._wiaHUD = new Window_TacticalHUD(
+            new Rectangle(0, Graphics.boxHeight - hudH, Graphics.boxWidth, hudH)
+        );
         this.addWindow(this._wiaHUD);
 
         // Action menu centered on screen
@@ -664,6 +884,31 @@
         this._wiaActionMenu.setHandler("wait",   this._onTacticalWait.bind(this));
         this._wiaActionMenu.setHandler("cancel", this._onTacticalWait.bind(this));
         this.addWindow(this._wiaActionMenu);
+
+        // Unit card — top-right, expands downward on right-click
+        const cardW     = 260;
+        const compactH  = this.calcWindowHeight(3, false);
+        const expandedH = compactH + 8 + this.calcWindowHeight(4, false); // +divider +lv +3 stat rows
+        this._wiaUnitCard = new Window_TacticalUnitCard(
+            new Rectangle(Graphics.boxWidth - cardW, 0, cardW, compactH),
+            expandedH
+        );
+        this.addWindow(this._wiaUnitCard);
+    };
+
+    // Returns the unit to display in the card:
+    // active unit takes priority, otherwise whatever the mouse is over.
+    Scene_Map.prototype._getDisplayUnit = function() {
+        const s = getState();
+        if (!s.active) return null;
+        if (s.activeUnit) return s.activeUnit;
+        const hx = $gameMap.canvasToMapX(TouchInput.x);
+        const hy = $gameMap.canvasToMapY(TouchInput.y);
+        return s.units.find(u => {
+            if (!u.alive) return false;
+            const ev = $gameMap.event(u.eventId);
+            return ev && ev.x === hx && ev.y === hy;
+        }) || null;
     };
 
     Scene_Map.prototype._onTacticalAttack = function() {
@@ -698,11 +943,20 @@
         _Scene_Map_processMapTouch.call(this);
     };
 
+    // Block the default right-click menu while in combat
+    const _Scene_Map_isMenuCalled = Scene_Map.prototype.isMenuCalled;
+    Scene_Map.prototype.isMenuCalled = function() {
+        if (getState().active) return false;
+        return _Scene_Map_isMenuCalled.call(this);
+    };
+
     const _Scene_Map_update = Scene_Map.prototype.update;
     Scene_Map.prototype.update = function() {
         _Scene_Map_update.call(this);
-        if (this._wiaHUD) this._wiaHUD.setText(getHudText());
+        if (this._wiaHUD)      this._wiaHUD.setText(getHudText());
+        if (this._wiaUnitCard) this._wiaUnitCard.setUnit(this._getDisplayUnit());
         const s = getState();
+        if (!s.active && this._wiaUnitCard?._expanded) this._wiaUnitCard.collapse();
         if (s.active) {
             if (s.messageTimer > 0) s.messageTimer--;
             this._updateTactical();
@@ -761,6 +1015,26 @@
 
         // Action menu is open — it handles its own input, don't interfere
         if (s.phase === "selectAction") return;
+
+        // Right-click on a unit: expand/collapse the unit card onto that unit
+        if (TouchInput.isCancelled()) {
+            const rx = $gameMap.canvasToMapX(TouchInput.x);
+            const ry = $gameMap.canvasToMapY(TouchInput.y);
+            const hovered = s.units.find(u => {
+                if (!u.alive) return false;
+                const ev = $gameMap.event(u.eventId);
+                return ev && ev.x === rx && ev.y === ry;
+            }) || null;
+            if (hovered && this._wiaUnitCard) {
+                if (this._wiaUnitCard._unit !== hovered) this._wiaUnitCard.setUnit(hovered);
+                this._wiaUnitCard.toggleExpand();
+            }
+        }
+
+        // Left-click: collapse the card, then handle the click normally
+        if (TouchInput.isTriggered() && this._wiaUnitCard?._expanded) {
+            this._wiaUnitCard.collapse();
+        }
 
         // Player input: selectUnit / selectMove / selectTarget
         if (s.phase === "selectTarget" && Input.isTriggered("cancel")) {
