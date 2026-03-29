@@ -112,7 +112,8 @@
         const am = note.match(/<unit:ally:(\d+)>/i);
         if (am) {
             const m = note.match(/<move:(\d+)>/i);
-            return { team: "ally", partyIndex: parseInt(am[1]), move: m ? parseInt(m[1]) : 4 };
+            // move may be null here — startCombat will check the actor note first
+            return { team: "ally", partyIndex: parseInt(am[1]), move: m ? parseInt(m[1]) : null };
         }
         const em = note.match(/<unit:enemy:(\d+)>/i);
         if (em) {
@@ -120,6 +121,11 @@
             return { team: "enemy", enemyId: parseInt(em[1]), move: m ? parseInt(m[1]) : 4 };
         }
         return null;
+    }
+
+    function actorMove(battler, fallback) {
+        const m = battler.actor().note.match(/<move:(\d+)>/i);
+        return m ? parseInt(m[1]) : (fallback ?? 4);
     }
 
     // =========================================================================
@@ -291,8 +297,12 @@
                     console.warn(`Wia_Tactical: no party member at index ${tags.partyIndex} for event ${ev.eventId()} — is the party set up?`);
                     continue;
                 }
+                // Override the deployment slot's sprite with the actor's own sprite
+                const origImage = { name: ev.characterName(), index: ev.characterIndex() };
+                ev.setImage(battler.characterName(), battler.characterIndex());
                 s.units.push({ eventId: ev.eventId(), team: "ally",
-                               move: tags.move, moved: false, alive: true, battler });
+                               move: actorMove(battler, tags.move),
+                               moved: false, alive: true, battler, origImage });
             } else {
                 s.units.push({ eventId: ev.eventId(), team: "enemy",
                                move: tags.move, moved: false, alive: true,
@@ -318,6 +328,13 @@
         s._savedFollowerOpacities.forEach((op, i) => {
             if (followers[i]) followers[i].setOpacity(op);
         });
+        // Restore deployment slot sprites to their original images
+        for (const u of s.units) {
+            if (u.origImage) {
+                const ev = $gameMap.event(u.eventId);
+                if (ev) ev.setImage(u.origImage.name, u.origImage.index);
+            }
+        }
         Object.assign(s, newState());
         bump();
     }
@@ -354,6 +371,7 @@
         const dirs = buildPath(s.moveParents, ev.x, ev.y, destX, destY);
         const list = dirs.map(d => ({ code: DIR_TO_ROUTE[d] }));
         list.push({ code: ROUTE_END });
+        setUnitsThrough(true);   // let the moving unit pass through other units
         ev.forceMoveRoute({ list, repeat: false, skippable: false, wait: true });
         s.phase = "moving";
         bump();
@@ -362,6 +380,7 @@
     // Called when player unit finishes moving (or stays in place)
     function beginSelectAction() {
         const s = getState();
+        setUnitsThrough(false);  // restore collision now that movement is done
         s.moveTiles   = [];
         s.moveParents = {};
         s.attackTiles = buildAttackTiles(s.activeUnit);
@@ -505,6 +524,7 @@
         const dirs = buildPath(parents, ev.x, ev.y, bestTile.x, bestTile.y);
         const list = dirs.map(d => ({ code: DIR_TO_ROUTE[d] }));
         list.push({ code: ROUTE_END });
+        setUnitsThrough(true);
         ev.forceMoveRoute({ list, repeat: false, skippable: false, wait: true });
         s.phase = "enemyMoving";
         bump();
@@ -537,6 +557,21 @@
             if (dist < bestDist) { bestDist = dist; best = tile; }
         }
         return best;
+    }
+
+    // =========================================================================
+    // Through-flag helpers
+    // During movement, all alive units are made passable so the walking unit
+    // can route through friendly units. Restored when movement ends.
+    // Dead units always stay through=true (set in executeAttack).
+    // =========================================================================
+
+    function setUnitsThrough(through) {
+        for (const u of getState().units) {
+            if (!u.alive || u.team !== "ally") continue;
+            const ev = $gameMap.event(u.eventId);
+            if (ev) ev.setThrough(through);
+        }
     }
 
     // =========================================================================
@@ -999,6 +1034,7 @@
             if (s.activeUnit) {
                 const ev = $gameMap.event(s.activeUnit.eventId);
                 if (ev && !ev._moveRouteForcing && !ev.isMoving()) {
+                    setUnitsThrough(false);
                     const adj = buildAttackTiles(s.activeUnit);
                     if (adj.length > 0) executeAttack(s.activeUnit, adj[0].unit);
                     s.activeUnit.moved = true;
