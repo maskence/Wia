@@ -1,12 +1,15 @@
 Cahier des charges:
 Faire un Plug-ins en Javascript permettant de pivoter entre un mode combat en grille. Les ennemis agissant en tours par tours en se déplaçant sur une grille Case par Case sur la map et pourront s’attaquer. Des events représenteront les ennemis et devront donc pouvoir être identifié comme tel et incorporer des donnés de Stats et d’équipement. Ce mode combat sera accessible depuis un mode d’exploration, celui par défaut, via l'usage d'Event, des triggers programmable dans RPGMAKERMZ.
 
+Mettre en place dans le menu de combat une option « Overdrive » pour selectionner une capacité speciale a utiliser sur un ennemi/Alliés/Soi
 
 Faire un système de relations affecté par la proximité des joueurs dans les combats ou des actions prècises, soins ou autres effets positifs. 
 
 Faire un système d’avantage sur les chances de toucher et d’esquiver en fonction des types de degats qu’infligeront l’attaquant et le defenseur : Exemple : Slash<Pierce<Blunt -
  
 Faire un systeme de capture d’unité afin de créer une economie basé sur la revente d’otage de guerre ; permettant aux joueurs de gagner de l’argent supplèmentaires grace a des strategies otpionnelles durant les missions et l’usage de tactiques non léthal ; Ex : Arme contondante donne l’option « Captuer » « Assomer » pour prendre l’unité ennemie en prison.
+
+Faire un système de calculation des dégâts variant ainsi : Attaque/M.Attaque + Dgt de l’arme
 
 
 
