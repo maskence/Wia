@@ -2,10 +2,10 @@
 null,
 {"id":1,"expanded":false,"name":"BlackPegasusDinner","order":1,"parentId":0,"scrollX":611,"scrollY":340},
 {"id":2,"expanded":true,"name":"Backroom","order":2,"parentId":1,"scrollX":611,"scrollY":332},
-{"id":3,"expanded":false,"name":"Colony Check","order":4,"parentId":0,"scrollX":611,"scrollY":340},
-{"id":4,"expanded":true,"name":"Small colony","order":7,"parentId":3,"scrollX":773,"scrollY":407},
+{"id":3,"expanded":true,"name":"Colony Check","order":4,"parentId":0,"scrollX":611,"scrollY":340},
+{"id":4,"expanded":true,"name":"Small colony","order":7,"parentId":3,"scrollX":772.8,"scrollY":406.79999999999995},
 {"id":5,"expanded":false,"name":"Casino","order":3,"parentId":1,"scrollX":611,"scrollY":340},
-{"id":6,"expanded":true,"name":"Colony Entry","order":5,"parentId":3,"scrollX":619,"scrollY":357},
-{"id":7,"expanded":false,"name":"Prison","order":6,"parentId":3,"scrollX":611,"scrollY":332},
+{"id":6,"expanded":true,"name":"Colony Entry","order":5,"parentId":3,"scrollX":589.1999999999999,"scrollY":397.2},
+{"id":7,"expanded":false,"name":"Prison","order":6,"parentId":3,"scrollX":589.1999999999999,"scrollY":397.2},
 {"id":8,"expanded":false,"name":"Presse-papier","order":8,"parentId":0,"scrollX":0,"scrollY":0}
 ]

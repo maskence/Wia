@@ -62,10 +62,10 @@
                            6: ROUTE_MOVE_RIGHT, 8: ROUTE_MOVE_UP };
 
     // Overlay colors
-    const COLOR_MOVE   = "rgba(80, 140, 255, 0.4)";
-    const COLOR_ATTACK = "rgba(255, 80, 80, 0.45)";
-    const COLOR_ACTIVE = "rgba(110, 255, 140, 0.5)";
-    const COLOR_MOVED  = "rgba(80, 80, 80, 0.45)";
+    const COLOR_MOVE         = "rgba(80, 140, 255, 0.4)";
+    const COLOR_ATTACK       = "rgba(255, 80, 80, 0.45)";
+    const COLOR_ACTIVE       = "rgba(110, 255, 140, 0.5)";
+    const COLOR_MOVED        = "rgba(80, 80, 80, 0.45)";
 
     // Frames to display "Enemy Phase" banner before AI starts acting
     const ENEMY_PHASE_DELAY = 60;
@@ -87,6 +87,10 @@
             moveParents: {},    // "x,y" -> { x, y, dir }
             attackTiles: [],    // [{ x, y, unit }]
             emptySlotIds: [],   // ally deployment slots with no party member
+            previewUnit:        null, // enemy being previewed (player phase)
+            previewMoveTiles:   [],
+            previewMoveParents: {},
+            previewAttackTiles: [],
             enemyQueue:  [],    // enemies still to act this phase
             enemyTimer:  0,
             pendingAttackTarget: null,  // queued auto-attack (Fire Emblem click flow)
@@ -124,10 +128,26 @@
         return null;
     }
 
+    // Match an event by name to an enemy in the database.
+    // Returns { team, enemyId, move:null } or null.
+    function parseUnitByName(name) {
+        for (let i = 1; i < $dataEnemies.length; i++) {
+            const e = $dataEnemies[i];
+            if (e && e.name === name) return { team: "enemy", enemyId: i, move: null };
+        }
+        return null;
+    }
+
     function actorMove(battler, fallback) {
         const m = battler.actor().note.match(/<move:(\d+)>/i);
         return m ? parseInt(m[1]) : (fallback ?? 4);
     }
+
+    function enemyMove(battler, fallback) {
+        const m = battler.enemy().note.match(/<move:(\d+)>/i);
+        return m ? parseInt(m[1]) : (fallback ?? 3);
+    }
+
 
     // =========================================================================
     // BFS: reachable tiles
@@ -221,15 +241,13 @@
         return tiles;
     }
 
-    // All enemies reachable from any tile the unit can reach or pass through.
-    // Uses the full parents map so enemies behind a friendly unit are included.
-    // Used to paint the red overlay during selectMove.
-    function buildRangeAttackTiles(unit) {
+    // All opposing units reachable from any tile in the given parents map.
+    // Used both for the selectMove overlay and for enemy previews.
+    function buildRangeAttackTilesFrom(unit, parents) {
         const s  = getState();
         const ev = $gameMap.event(unit.eventId);
         if (!ev) return [];
-        // parents keys = every position BFS visited, including friendly-occupied tiles
-        const reachableKeys = new Set(Object.keys(s.moveParents));
+        const reachableKeys = new Set(Object.keys(parents));
         reachableKeys.add(`${ev.x},${ev.y}`);
         const result = [];
         for (const u of s.units) {
@@ -290,7 +308,7 @@
         // Parse and register all unit events
         const members = $gameParty.members();
         for (const ev of $gameMap.events()) {
-            const tags = parseUnitNote(ev.event().note || "");
+            const tags = parseUnitNote(ev.event().note || "") || parseUnitByName(ev.event().name);
             if (!tags) continue;
             if (tags.team === "ally") {
                 const battler = members[tags.partyIndex];
@@ -308,9 +326,10 @@
                                move: actorMove(battler, tags.move),
                                moved: false, alive: true, battler, origImage });
             } else {
+                const battler = new Game_Enemy(tags.enemyId, 0, 0);
                 s.units.push({ eventId: ev.eventId(), team: "enemy",
-                               move: tags.move, moved: false, alive: true,
-                               battler: new Game_Enemy(tags.enemyId, 0, 0) });
+                               move: enemyMove(battler, tags.move),
+                               moved: false, alive: true, battler });
             }
         }
 
@@ -321,6 +340,7 @@
         s._savedFollowerOpacities = followers.map(f => f.opacity());
         followers.forEach(f => f.setOpacity(0));
 
+        $gameSwitches.setValue(6, true);
         s.phase = "selectUnit";
         bump();
     }
@@ -344,6 +364,7 @@
                 if (ev) ev.setImage(u.origImage.name, u.origImage.index);
             }
         }
+        $gameSwitches.setValue(6, false);
         Object.assign(s, newState());
         bump();
     }
@@ -352,13 +373,22 @@
     // Combat: player unit actions
     // =========================================================================
 
+    function clearPreview() {
+        const s = getState();
+        s.previewUnit        = null;
+        s.previewMoveTiles   = [];
+        s.previewMoveParents = {};
+        s.previewAttackTiles = [];
+    }
+
     function selectUnit(unit) {
         const s = getState();
+        clearPreview();
         s.activeUnit  = unit;
         const { tiles, parents } = buildReachable(unit);
         s.moveTiles   = tiles;
         s.moveParents = parents;
-        s.attackTiles = buildRangeAttackTiles(unit);
+        s.attackTiles = buildRangeAttackTilesFrom(unit, parents);
         s.phase = "selectMove";
         bump();
     }
@@ -474,6 +504,7 @@
 
     function beginEnemyPhase() {
         const s = getState();
+        clearPreview();
         s.phase      = "enemyPhase";
         s.enemyQueue = s.units.filter(u => u.team === "enemy" && u.alive).slice();
         s.enemyTimer = ENEMY_PHASE_DELAY;
@@ -596,7 +627,30 @@
                 const ev = $gameMap.event(u.eventId);
                 return ev && ev.x === x && ev.y === y;
             });
-            if (unit) selectUnit(unit);
+            if (unit) { selectUnit(unit); return; }
+
+            // Click an enemy → preview its range (toggle off if same enemy)
+            const enemy = s.units.find(u => {
+                if (u.team !== "enemy" || !u.alive) return false;
+                const ev = $gameMap.event(u.eventId);
+                return ev && ev.x === x && ev.y === y;
+            });
+            if (enemy) {
+                if (s.previewUnit === enemy) {
+                    clearPreview();
+                } else {
+                    const { tiles, parents } = buildReachable(enemy);
+                    s.previewUnit        = enemy;
+                    s.previewMoveTiles   = tiles;
+                    s.previewMoveParents = parents;
+                    s.previewAttackTiles = buildRangeAttackTilesFrom(enemy, parents);
+                }
+                bump();
+                return;
+            }
+
+            // Click empty tile → clear preview
+            if (s.previewUnit) { clearPreview(); bump(); }
 
         } else if (s.phase === "selectMove") {
             const ev = $gameMap.event(s.activeUnit.eventId);
@@ -706,6 +760,12 @@
         const s = getState();
         if (!s.active) return;
 
+        for (const t of s.previewMoveTiles)   this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
+        for (const t of s.previewAttackTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
+        if (s.previewUnit) {
+            const pev = $gameMap.event(s.previewUnit.eventId);
+            if (pev) this.bitmap.fillRect(pev.x * tw, pev.y * th, tw, th, COLOR_ACTIVE);
+        }
         for (const t of s.moveTiles)   this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
         for (const t of s.attackTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
 
@@ -950,7 +1010,8 @@
     Scene_Map.prototype._getDisplayUnit = function() {
         const s = getState();
         if (!s.active) return null;
-        if (s.activeUnit) return s.activeUnit;
+        if (s.activeUnit)  return s.activeUnit;
+        if (s.previewUnit) return s.previewUnit;
         const hx = $gameMap.canvasToMapX(TouchInput.x);
         const hy = $gameMap.canvasToMapY(TouchInput.y);
         return s.units.find(u => {
