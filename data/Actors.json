@@ -1,6 +1,6 @@
 [
 null,
-{"id":1,"battlerName":"11111battle","characterIndex":0,"characterName":"111","classId":11,"equips":[19,0],"faceIndex":0,"faceName":"11","traits":[{"code":52,"dataId":1,"value":1}],"initialLevel":1,"maxLevel":99,"name":"Evan","nickname":"","note":"<move:4>","profile":""},
+{"id":1,"battlerName":"11111battle","characterIndex":0,"characterName":"111","classId":11,"equips":[19,2],"faceIndex":0,"faceName":"11","traits":[{"code":52,"dataId":1,"value":1}],"initialLevel":1,"maxLevel":99,"name":"Evan","nickname":"","note":"<move:4>","profile":""},
 {"id":2,"battlerName":"7Tfight","characterIndex":0,"characterName":"7 Twalking","classId":10,"equips":[31,1],"faceIndex":0,"faceName":"7 transformed","traits":[{"code":52,"dataId":2,"value":1}],"initialLevel":1,"maxLevel":99,"name":"Sin","nickname":"","note":"","profile":""},
 {"id":3,"battlerName":"Ameliafight","characterIndex":0,"characterName":"Amelia walk","classId":6,"equips":[0],"faceIndex":0,"faceName":"Amelia","traits":[{"code":52,"dataId":7,"value":1}],"initialLevel":1,"maxLevel":99,"name":"Amelia","nickname":"","note":"","profile":""},
 {"id":4,"battlerName":"Marcfight","characterIndex":0,"characterName":"Marcwalk","classId":9,"equips":[3],"faceIndex":0,"faceName":"Marc","traits":[{"code":51,"dataId":2,"value":1}],"initialLevel":1,"maxLevel":99,"name":"Marc","nickname":"","note":"<move:5>","profile":""},
