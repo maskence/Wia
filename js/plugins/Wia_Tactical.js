@@ -148,6 +148,12 @@
         return m ? parseInt(m[1]) : (fallback ?? 3);
     }
 
+    // Returns { name, index } from <sprite:FileName:Index> in the enemy DB note, or null.
+    function enemySprite(battler) {
+        const m = battler.enemy().note.match(/<sprite:([^:>]+):(\d+)>/i);
+        return m ? { name: m[1], index: parseInt(m[2]) } : null;
+    }
+
 
     // =========================================================================
     // BFS: reachable tiles
@@ -327,9 +333,12 @@
                                moved: false, alive: true, battler, origImage });
             } else {
                 const battler = new Game_Enemy(tags.enemyId, 0, 0);
+                const origImage = { name: ev.characterName(), index: ev.characterIndex() };
+                const sprite = enemySprite(battler);
+                if (sprite) ev.setImage(sprite.name, sprite.index);
                 s.units.push({ eventId: ev.eventId(), team: "enemy",
                                move: enemyMove(battler, tags.move),
-                               moved: false, alive: true, battler });
+                               moved: false, alive: true, battler, origImage });
             }
         }
 
@@ -410,7 +419,7 @@
         const dirs = buildPath(s.moveParents, ev.x, ev.y, destX, destY);
         const list = dirs.map(d => ({ code: DIR_TO_ROUTE[d] }));
         list.push({ code: ROUTE_END });
-        setUnitsThrough(true);   // let the moving unit pass through other units
+        setUnitsThrough(true, "ally");
         ev.forceMoveRoute({ list, repeat: false, skippable: false, wait: true });
         s.phase = "moving";
         bump();
@@ -419,7 +428,7 @@
     // Called when player unit finishes moving (or stays in place)
     function beginSelectAction() {
         const s = getState();
-        setUnitsThrough(false);  // restore collision now that movement is done
+        setUnitsThrough(false, "ally");
         s.moveTiles   = [];
         s.moveParents = {};
         s.attackTiles = buildAttackTiles(s.activeUnit);
@@ -564,7 +573,7 @@
         const dirs = buildPath(parents, ev.x, ev.y, bestTile.x, bestTile.y);
         const list = dirs.map(d => ({ code: DIR_TO_ROUTE[d] }));
         list.push({ code: ROUTE_END });
-        setUnitsThrough(true);
+        setUnitsThrough(true, "enemy");
         ev.forceMoveRoute({ list, repeat: false, skippable: false, wait: true });
         s.phase = "enemyMoving";
         bump();
@@ -606,9 +615,9 @@
     // Dead units always stay through=true (set in executeAttack).
     // =========================================================================
 
-    function setUnitsThrough(through) {
+    function setUnitsThrough(through, team) {
         for (const u of getState().units) {
-            if (!u.alive || u.team !== "ally") continue;
+            if (!u.alive || u.team !== team) continue;
             const ev = $gameMap.event(u.eventId);
             if (ev) ev.setThrough(through);
         }
@@ -1104,7 +1113,7 @@
             if (s.activeUnit) {
                 const ev = $gameMap.event(s.activeUnit.eventId);
                 if (ev && !ev._moveRouteForcing && !ev.isMoving()) {
-                    setUnitsThrough(false);
+                    setUnitsThrough(false, "enemy");
                     const adj = buildAttackTiles(s.activeUnit);
                     if (adj.length > 0) executeAttack(s.activeUnit, adj[0].unit);
                     s.activeUnit.moved = true;
