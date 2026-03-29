@@ -160,7 +160,7 @@
                 if (!$gameMap.isPassable(cur.x, cur.y, dir))    continue;
                 if (!$gameMap.isPassable(nx, ny, DIR_REV[dir])) continue;
 
-                // Opposing units block movement; friendly units can be passed through
+                // Opposing units block movement entirely; friendly units can be passed through
                 const occ = occupantAt(nx, ny, unit);
                 if (occ && occ.team !== unit.team) continue;
 
@@ -170,7 +170,9 @@
 
                 dist[key]    = cur.d + 1;
                 parents[key] = { x: cur.x, y: cur.y, dir };
-                tiles.push({ x: nx, y: ny });
+                // Friendly-occupied tiles stay in parents (path can route through them)
+                // but are not added to tiles — they can't be selected as a destination
+                if (!occ) tiles.push({ x: nx, y: ny });
                 queue.push({ x: nx, y: ny, d: cur.d + 1 });
             }
         }
@@ -212,13 +214,15 @@
         return tiles;
     }
 
-    // All enemies reachable from any tile in reachableTiles (or current tile).
+    // All enemies reachable from any tile the unit can reach or pass through.
+    // Uses the full parents map so enemies behind a friendly unit are included.
     // Used to paint the red overlay during selectMove.
-    function buildRangeAttackTiles(unit, reachableTiles) {
+    function buildRangeAttackTiles(unit) {
         const s  = getState();
         const ev = $gameMap.event(unit.eventId);
         if (!ev) return [];
-        const reachableKeys = new Set(reachableTiles.map(t => `${t.x},${t.y}`));
+        // parents keys = every position BFS visited, including friendly-occupied tiles
+        const reachableKeys = new Set(Object.keys(s.moveParents));
         reachableKeys.add(`${ev.x},${ev.y}`);
         const result = [];
         for (const u of s.units) {
@@ -242,8 +246,9 @@
         const tev = $gameMap.event(enemy.eventId);
         if (!ev || !tev) return null;
 
-        const reachableKeys = new Set(s.moveTiles.map(t => `${t.x},${t.y}`));
-        reachableKeys.add(`${ev.x},${ev.y}`);  // current tile always reachable
+        // Use parents keys (full set) so enemies reachable via friendly tiles are found
+        const reachableKeys = new Set(Object.keys(s.moveParents));
+        reachableKeys.add(`${ev.x},${ev.y}`);
 
         const candidates = [];
         for (const dir of DIRS) {
@@ -327,7 +332,7 @@
         const { tiles, parents } = buildReachable(unit);
         s.moveTiles   = tiles;
         s.moveParents = parents;
-        s.attackTiles = buildRangeAttackTiles(unit, tiles);
+        s.attackTiles = buildRangeAttackTiles(unit);
         s.phase = "selectMove";
         bump();
     }
