@@ -472,27 +472,106 @@
     // Combat: damage
     // =========================================================================
 
-    function executeAttack(attacker, defender) {
-        const s = getState();
+    function getWeaponName(battler) {
+        if (battler.isActor()) {
+            const weapons = battler.weapons();
+            return weapons.length > 0 ? weapons[0].name : "Unarmed";
+        }
+        const m = battler.enemy().note.match(/<weapon:([^>]+)>/i);
+        return m ? m[1] : "Claws";
+    }
+
+    // Returns the weapon hit value from <hit:X> note on the equipped weapon (actors)
+    // or on the enemy DB entry. Falls back to 75 (actors) / 70 (enemies).
+    function getWeaponHit(battler) {
+        if (battler.isActor()) {
+            const weapons = battler.weapons();
+            if (weapons.length > 0) {
+                const m = weapons[0].note.match(/<hit:(\d+)>/i);
+                if (m) return parseInt(m[1]);
+            }
+            return 75;
+        }
+        const m = battler.enemy().note.match(/<hit:(\d+)>/i);
+        return m ? parseInt(m[1]) : 70;
+    }
+
+    // Fire Emblem hit formula:
+    //   hit%   = weapon.hit + attacker.luk×2 + attacker.agi/2
+    //   avoid% = defender.agi×2 + defender.luk/2
+    //   chance = clamp(hit% - avoid%, 0, 100)
+    function calcHitChance(attacker, defender) {
+        const weaponHit = getWeaponHit(attacker.battler);
+        const hit   = weaponHit + attacker.battler.luk * 2 + attacker.battler.agi / 2;
+        const avoid = defender.battler.agi * 2 + defender.battler.luk / 2;
+        return Math.min(100, Math.max(0, hit - avoid));
+    }
+
+    function buildCombatPreview(attacker, defender) {
+        const ab = attacker.battler, db = defender.battler;
+
+        const atkDmg  = Math.max(0, ab.atk - db.def);
+        const defDmg  = Math.max(0, db.atk - ab.def);
+        const atkHit  = calcHitChance(attacker, defender);
+        const defHit  = calcHitChance(defender, attacker);
+
+        const makeAction = (b) => {
+            const a = new Game_Action(b);
+            a.subject = () => b;
+            a.setAttack();
+            return a;
+        };
+        const atkCrit = Math.floor(makeAction(ab).itemCri(db) * 100);
+        const defCrit = Math.floor(makeAction(db).itemCri(ab) * 100);
+
+        return {
+            attacker, defender,
+            atkDmg, atkHit, atkCrit, atkWeapon: getWeaponName(ab),
+            defDmg, defHit, defCrit, defWeapon: getWeaponName(db),
+        };
+    }
+
+    function applyHit(attacker, defender) {
         const action = new Game_Action(attacker.battler);
-        // Game_Action normally resolves the subject via $gameActors / $gameTroop.
-        // Our enemy battlers are standalone instances not stored in either,
-        // so we override subject() to return the battler directly.
         action.subject = () => attacker.battler;
         action.setAttack();
+
+        // Inject our hit chance so RPG Maker's roll uses our formula
+        const hitChance = calcHitChance(attacker, defender);
+        action.itemHit = () => hitChance / 100;
+
         action.apply(defender.battler);
-
-        const dmg   = defender.battler.result().hpDamage;
-        const alive = defender.battler.isAlive();
-
+        const result = defender.battler.result();
+        const missed = result.missed || result.evaded;
+        const dmg    = missed ? 0 : result.hpDamage;
+        const alive  = defender.battler.isAlive();
         if (!alive) {
             defender.alive = false;
             const ev = $gameMap.event(defender.eventId);
             if (ev) { ev.setOpacity(0); ev.setThrough(true); }
         }
+        return { dmg, alive, missed };
+    }
 
-        s.lastMessage  = `${attacker.battler.name()} → ${defender.battler.name()}: ${dmg} dmg${alive ? "" : "  (KO!)"}`;
-        s.messageTimer = 180;  // show result for 3 seconds
+    function hitLabel(name, target, result) {
+        if (result.missed) return `${name} → ${target}: Miss!`;
+        return `${name} → ${target}: ${result.dmg} dmg${result.alive ? "" : " (KO!)"}`;
+    }
+
+    function executeAttack(attacker, defender) {
+        const s = getState();
+
+        const hit     = applyHit(attacker, defender);
+        let msg       = hitLabel(attacker.battler.name(), defender.battler.name(), hit);
+
+        // Defender counter-attacks if still alive
+        if (hit.alive) {
+            const counter = applyHit(defender, attacker);
+            msg += `  |  ${hitLabel(defender.battler.name(), attacker.battler.name(), counter)}`;
+        }
+
+        s.lastMessage  = msg;
+        s.messageTimer = 180;
         bump();
 
         checkVictoryDefeat();
@@ -978,6 +1057,69 @@
     };
 
     // =========================================================================
+    // Window_CombatPreview
+    // Bottom-center forecast shown when hovering an enemy with a unit selected.
+    // =========================================================================
+
+    function Window_CombatPreview() { this.initialize(...arguments); }
+    Window_CombatPreview.prototype = Object.create(Window_Base.prototype);
+    Window_CombatPreview.prototype.constructor = Window_CombatPreview;
+
+    Window_CombatPreview.prototype.initialize = function(rect) {
+        Window_Base.prototype.initialize.call(this, rect);
+        this._preview = null;
+        this.hide();
+    };
+
+    Window_CombatPreview.prototype.setPreview = function(preview) {
+        if (this._preview === preview) return;
+        this._preview = preview;
+        if (preview) { this.refresh(); this.show(); }
+        else this.hide();
+    };
+
+    Window_CombatPreview.prototype.refresh = function() {
+        this.contents.clear();
+        const p = this._preview;
+        if (!p) return;
+
+        const W   = this.innerWidth;
+        const mid = Math.floor(W / 2);
+        const lh  = this.lineHeight();
+        const ab  = p.attacker.battler;
+        const db  = p.defender.battler;
+
+        // Row 0 — names + "vs" divider
+        this.changeTextColor(ColorManager.systemColor());
+        this.drawText(ab.name(), 0, 0, mid - 4, "left");
+        this.resetTextColor();
+        this.drawText("vs", 0, 0, W, "center");
+        this.changeTextColor(ColorManager.systemColor());
+        this.drawText(db.name(), mid + 4, 0, mid - 4, "right");
+        this.resetTextColor();
+
+        // Row 1 — HP
+        this.drawText(`HP  ${ab.hp} / ${ab.mhp}`, 0, lh, mid - 4, "left");
+        this.drawText(`${db.hp} / ${db.mhp}  HP`, mid + 4, lh, mid - 4, "right");
+
+        // Row 2 — DMG / HIT
+        this.drawText(`DMG  ${p.atkDmg}`, 0, lh * 2, mid * 0.55, "left");
+        this.drawText(`HIT  ${p.atkHit}%`, mid * 0.55, lh * 2, mid * 0.45, "left");
+        this.drawText(`${p.defDmg}  DMG`, mid + 4, lh * 2, mid * 0.55, "right");
+        this.drawText(`${p.defHit}%  HIT`, W - mid * 0.45, lh * 2, mid * 0.45, "right");
+
+        // Row 3 — CRIT / weapon
+        this.drawText(`CRIT  ${p.atkCrit}%`, 0, lh * 3, mid * 0.55, "left");
+        this.changeTextColor(ColorManager.systemColor());
+        this.drawText(p.atkWeapon, mid * 0.55, lh * 3, mid * 0.45, "left");
+        this.resetTextColor();
+        this.drawText(`${p.defCrit}%  CRIT`, mid + 4, lh * 3, mid * 0.55, "right");
+        this.changeTextColor(ColorManager.systemColor());
+        this.drawText(p.defWeapon, W - mid * 0.45, lh * 3, mid * 0.45, "right");
+        this.resetTextColor();
+    };
+
+    // =========================================================================
     // Scene_Map: windows
     // =========================================================================
 
@@ -1002,6 +1144,16 @@
         this._wiaActionMenu.setHandler("wait",   this._onTacticalWait.bind(this));
         this._wiaActionMenu.setHandler("cancel", this._onTacticalWait.bind(this));
         this.addWindow(this._wiaActionMenu);
+
+        // Combat preview forecast — bottom center
+        const previewW = 480;
+        const previewH = this.calcWindowHeight(4, false);
+        const previewX = Math.floor((Graphics.boxWidth - previewW) / 2);
+        const previewY = Graphics.boxHeight - previewH - hudH;
+        this._wiaCombatPreview = new Window_CombatPreview(
+            new Rectangle(previewX, previewY, previewW, previewH)
+        );
+        this.addWindow(this._wiaCombatPreview);
 
         // Unit card — top-right, expands downward on right-click
         const cardW     = 260;
@@ -1080,6 +1232,32 @@
             if (s.messageTimer > 0) s.messageTimer--;
             this._updateTactical();
         }
+        if (this._wiaCombatPreview) {
+            const preview = this._getCombatPreview();
+            if (!preview) this._cachedCombatPreview = null;
+            this._wiaCombatPreview.setPreview(preview);
+        }
+    };
+
+    Scene_Map.prototype._getCombatPreview = function() {
+        const s = getState();
+        if (!s.active || !s.activeUnit || s.activeUnit.team !== "ally") return null;
+        if (s.phase !== "selectMove" && s.phase !== "selectAction") return null;
+
+        const hx = $gameMap.canvasToMapX(TouchInput.x);
+        const hy = $gameMap.canvasToMapY(TouchInput.y);
+        const enemy = s.units.find(u => {
+            if (u.team !== "enemy" || !u.alive) return false;
+            const ev = $gameMap.event(u.eventId);
+            return ev && ev.x === hx && ev.y === hy;
+        });
+        if (!enemy) return null;
+
+        // Cache: don't rebuild if attacker+defender haven't changed
+        const cached = this._cachedCombatPreview;
+        if (cached && cached.attacker === s.activeUnit && cached.defender === enemy) return cached;
+        this._cachedCombatPreview = buildCombatPreview(s.activeUnit, enemy);
+        return this._cachedCombatPreview;
     };
 
     Scene_Map.prototype._updateTactical = function() {
