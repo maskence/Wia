@@ -67,6 +67,15 @@
     const COLOR_ACTIVE       = "rgba(110, 255, 140, 0.5)";
     const COLOR_MOVED        = "rgba(80, 80, 80, 0.45)";
 
+    // Weapon triangle element IDs (from System.json elements array)
+    const ELEM_SLASH  = 1;
+    const ELEM_PIERCE = 2;
+    const ELEM_BLUNT  = 3;
+    // Slash beats Blunt, Pierce beats Slash, Blunt beats Pierce
+    const TRIANGLE_BEATS = { [ELEM_SLASH]: ELEM_BLUNT, [ELEM_PIERCE]: ELEM_SLASH, [ELEM_BLUNT]: ELEM_PIERCE };
+    const TRIANGLE_DMG_BONUS = 1;
+    const TRIANGLE_HIT_BONUS = 15;
+
     // Frames to display "Enemy Phase" banner before AI starts acting
     const ENEMY_PHASE_DELAY = 60;
 
@@ -472,6 +481,27 @@
     // Combat: damage
     // =========================================================================
 
+    // Returns the weapon triangle category (ELEM_SLASH/PIERCE/BLUNT) or null
+    function getWeaponCategory(battler) {
+        const elems = battler.attackElements();
+        if (elems.includes(ELEM_SLASH))  return ELEM_SLASH;
+        if (elems.includes(ELEM_PIERCE)) return ELEM_PIERCE;
+        if (elems.includes(ELEM_BLUNT))  return ELEM_BLUNT;
+        return null;
+    }
+
+    // Returns 1 (attacker advantage), -1 (attacker disadvantage), 0 (neutral)
+    function weaponTriangle(atkBattler, defBattler) {
+        const atk = getWeaponCategory(atkBattler);
+        const def = getWeaponCategory(defBattler);
+        if (!atk || !def || atk === def) return 0;
+        if (TRIANGLE_BEATS[atk] === def) return  1;
+        if (TRIANGLE_BEATS[def] === atk) return -1;
+        return 0;
+    }
+
+    const CATEGORY_NAME = { [ELEM_SLASH]: "Slash", [ELEM_PIERCE]: "Pierce", [ELEM_BLUNT]: "Blunt" };
+
     function getWeaponName(battler) {
         if (battler.isActor()) {
             const weapons = battler.weapons();
@@ -504,14 +534,16 @@
         const weaponHit = getWeaponHit(attacker.battler);
         const hit   = weaponHit + attacker.battler.luk * 2 + attacker.battler.agi / 2;
         const avoid = defender.battler.agi * 2 + defender.battler.luk / 2;
-        return Math.min(100, Math.max(0, hit - avoid));
+        const tri   = weaponTriangle(attacker.battler, defender.battler);
+        return Math.min(100, Math.max(0, hit - avoid + tri * TRIANGLE_HIT_BONUS));
     }
 
     function buildCombatPreview(attacker, defender) {
-        const ab = attacker.battler, db = defender.battler;
+        const ab  = attacker.battler, db = defender.battler;
+        const tri = weaponTriangle(ab, db);  // +1, -1, or 0 from attacker's perspective
 
-        const atkDmg  = Math.max(0, ab.atk - db.def);
-        const defDmg  = Math.max(0, db.atk - ab.def);
+        const atkDmg  = Math.max(0, ab.atk - db.def + tri * TRIANGLE_DMG_BONUS);
+        const defDmg  = Math.max(0, db.atk - ab.def - tri * TRIANGLE_DMG_BONUS);
         const atkHit  = calcHitChance(attacker, defender);
         const defHit  = calcHitChance(defender, attacker);
 
@@ -524,10 +556,13 @@
         const atkCrit = Math.floor(makeAction(ab).itemCri(db) * 100);
         const defCrit = Math.floor(makeAction(db).itemCri(ab) * 100);
 
+        const atkCat = CATEGORY_NAME[getWeaponCategory(ab)] || null;
+        const defCat = CATEGORY_NAME[getWeaponCategory(db)] || null;
+
         return {
-            attacker, defender,
-            atkDmg, atkHit, atkCrit, atkWeapon: getWeaponName(ab),
-            defDmg, defHit, defCrit, defWeapon: getWeaponName(db),
+            attacker, defender, tri,
+            atkDmg, atkHit, atkCrit, atkWeapon: getWeaponName(ab), atkCat,
+            defDmg, defHit, defCrit, defWeapon: getWeaponName(db), defCat,
         };
     }
 
@@ -543,7 +578,8 @@
         action.apply(defender.battler);
         const result = defender.battler.result();
         const missed = result.missed || result.evaded;
-        const dmg    = missed ? 0 : result.hpDamage;
+        const tri    = weaponTriangle(attacker.battler, defender.battler);
+        const dmg    = missed ? 0 : Math.max(0, result.hpDamage + tri * TRIANGLE_DMG_BONUS);
         const alive  = defender.battler.isAlive();
         if (!alive) {
             defender.alive = false;
@@ -1089,11 +1125,13 @@
         const ab  = p.attacker.battler;
         const db  = p.defender.battler;
 
-        // Row 0 — names + "vs" divider
+        // Row 0 — names + triangle indicator
+        const triLabel = p.tri > 0 ? "▲" : p.tri < 0 ? "▼" : "vs";
+        const triColor = p.tri > 0 ? "#4caf50" : p.tri < 0 ? "#e53935" : ColorManager.normalColor();
         this.changeTextColor(ColorManager.systemColor());
         this.drawText(ab.name(), 0, 0, mid - 4, "left");
-        this.resetTextColor();
-        this.drawText("vs", 0, 0, W, "center");
+        this.changeTextColor(triColor);
+        this.drawText(triLabel, 0, 0, W, "center");
         this.changeTextColor(ColorManager.systemColor());
         this.drawText(db.name(), mid + 4, 0, mid - 4, "right");
         this.resetTextColor();
