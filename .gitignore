@@ -21,3 +21,4 @@ save/
 
 # RPG Maker rewrites this on every project open (timestamps etc.) — not useful to track
 data/System.json
+data/MapInfos.json
