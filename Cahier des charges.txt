@@ -20,3 +20,92 @@ Les muscari ( Beast Class) descendent d'une ancienne civilisation de métamorphe
 Le portefeuille des personnes n'ayant pas d’âmes ne sont pas detectés par les IA
 
 Tous les bots sont programmés pour investir dans la crypto. (Blague)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Tableau des classes de base
+Nom	Rôle	Mobilité	Arme	Design
+Punisher	CaC magique
+durable	6 	Fléau	Frontliner destiné a punir l’absence de resistance magique/percer la ligne de cuirassé ennemi
+Heavy	Cuirassé Durable
+Degat
+lent	3	Hache	Glacier lent mais devastateur, capable de resister aux assaults physique frontaux
+Centaur	Cavalerie Degat
+Flanquage	9	Lance	Unité pour contourner la frontline et frapper les unités fragiles
+Cleaver	Debuffer – Applique altèrations	6	Dague	Unité avec portée variable qui appliquera des altèrations d’ètat importante 
+Sparker	Degat magique Fragile	6	Manipulateur	Inflige de lourd degat magique 
+Archer	Degat Physique Fragile
+Critique	6	Arc (duh)	Inflige de lourd degat physique avec un taux de critique elevé en late/ ne riposte pas
+Artillery	Longue portée
+Tres fragile	3	Canon	Inflige de bon degat en Blunt de tres loin, mais incapable de frapper les unités proche ou de riposter
+Piker	Frontliner
+durable	6	Lance	Abuse de la portée des lances pour epauler la fronline contre l’autre ligne
+Swordsman	Degat
+evasion
+rapide	6	Epée	Unité qui frappera toujours en premier, au bon degat
+Infiltrator	Mobilité
+Evasion
+Critique
+Arme avec grande variation de type
+fragile	7	Griffe	Unité pour harceler ou finir un type d’unité en particulier en fonction du type d’arme equipé
+degat leger
+Vandal	Durable
+Degat elevé
+lent	6	Marteau	Unité CaC lente mais forte au Pv elevé – 
+Wingrider	Tres rapide
+Fragile
+Degat lourd
+Critique	9	Epée	Unité vulnerable utilisé pour flank, a la resistance magique elevé
+Techie	Support
+Applique debuff
+Magique	6	Projecteur	Unité au mana elevé pour abuser des skills de support et capable de debuff les ennemis magiquement
+Outlander	Durable
+Critique
+Peu precis
+mobile	7	Hache	Classe de flank pour crit avec peu de chance de toucher
+destiné a frapper les autres unités lente
+				
+
+
+
+
+
+
+
+
+
+
+
+
+Tableau des Armes
+Nom	Type de Dégât 	Portée	Design
+Epée	Slash	1	Equilibré -Rapide-crit
+Hache	Slash-Blunt	1	Fort - Lent-Crit
+Lance	Pierce	1-2	Equilibré - portée
+Dague 	Pierce-Slash	1-2-3	Debuff-faible
+Griffe	Variable	1	Chifumi
+Marteau	Blunt	1	Fort – sans crit - lent
+Arc	Pierce	3-4	Fort-crit
+Canon	Blunt	4-5-6	Fort – zone de fragilité
+Fléau	Magique	1	Equilibré magique
+Manipulateur	Magique	1-2-3	Fort magique
+Projecteur	Magique	2-3	Debuff-faible
+Monstre	Variable	Variable	Pour monstre
+Fourre-tout
+
