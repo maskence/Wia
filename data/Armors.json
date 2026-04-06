@@ -1,7 +1,7 @@
 [
 null,
 {"id":1,"atypeId":2,"description":"","etypeId":2,"traits":[{"code":22,"dataId":1,"value":0},{"code":43,"dataId":12,"value":1}],"iconIndex":0,"name":"----Chips---","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
-{"id":2,"atypeId":1,"description":"","etypeId":2,"traits":[],"iconIndex":27,"name":"Souless","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
+{"id":2,"atypeId":10,"description":"","etypeId":2,"traits":[],"iconIndex":27,"name":"Souless","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
 {"id":3,"atypeId":1,"description":"","etypeId":2,"traits":[],"iconIndex":77,"name":"Fiery","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
 {"id":4,"atypeId":2,"description":"","etypeId":2,"traits":[],"iconIndex":297,"name":"Raptor","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
 {"id":5,"atypeId":2,"description":"","etypeId":2,"traits":[{"code":43,"dataId":20,"value":1}],"iconIndex":293,"name":"Aries","note":"","params":[0,0,0,0,0,0,0,0],"price":0},
