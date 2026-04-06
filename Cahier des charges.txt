@@ -39,47 +39,76 @@ Tous les bots sont programmés pour investir dans la crypto. (Blague)
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 Tableau des classes de base
-Nom	Rôle	Mobilité	Arme	Design
-Punisher	CaC magique
-durable	6 	Fléau	Frontliner destiné a punir l’absence de resistance magique/percer la ligne de cuirassé ennemi
-Heavy	Cuirassé Durable
-Degat
-lent	3	Hache	Glacier lent mais devastateur, capable de resister aux assaults physique frontaux
-Centaur	Cavalerie Degat
-Flanquage	9	Lance	Unité pour contourner la frontline et frapper les unités fragiles
-Cleaver	Debuffer – Applique altèrations	6	Dague	Unité avec portée variable qui appliquera des altèrations d’ètat importante 
-Sparker	Degat magique Fragile	6	Manipulateur	Inflige de lourd degat magique 
-Archer	Degat Physique Fragile
-Critique	6	Arc (duh)	Inflige de lourd degat physique avec un taux de critique elevé en late/ ne riposte pas
-Artillery	Longue portée
-Tres fragile	3	Canon	Inflige de bon degat en Blunt de tres loin, mais incapable de frapper les unités proche ou de riposter
-Piker	Frontliner
-durable	6	Lance	Abuse de la portée des lances pour epauler la fronline contre l’autre ligne
-Swordsman	Degat
+Race	Nom	Rôle	Mobilité	Arme	Design
+Humain	Swordsman	Degat
 evasion
-rapide	6	Epée	Unité qui frappera toujours en premier, au bon degat
-Infiltrator	Mobilité
-Evasion
-Critique
-Arme avec grande variation de type
-fragile	7	Griffe	Unité pour harceler ou finir un type d’unité en particulier en fonction du type d’arme equipé
-degat leger
-Vandal	Durable
+rapide
+Critique	5	Epée	Unité qui frappera toujours en premier, au bon degat
+	Piker	Fronliner
+Durable	5	Lance	Abuse de la portée des lances pour epauler la fronline contre l’autre ligne
+	Vandal	Durable
 Degat elevé
-lent	6	Marteau	Unité CaC lente mais forte au Pv elevé – 
-Wingrider	Tres rapide
+lent	5	Marteau	Unité CaC lente mais forte au def et Pv elevé
+	Outlander	Degat
+Rapide
+Critique
+PV	6	Hache	Classe de flank pour crit avec peu de chance de toucher
+destiné a frapper les autres unités lente
+	Archer	Degat Physique Fragile
+Critique	5	Arc	Inflige de lourd degat physique avec un taux de critique elevé en late/ ne riposte pas
+Florus	Heavy	Degat
+Lent
+Tres Durable
+Cuirassé	2	Marteau	Glacier lent mais devastateur, capable de resister aux assaults physique frontaux
+	Cleaver	Debuffeur	4	Dague	Dague	Unité avec portée variable qui appliquera des altèrations d’ètat importante
+	Artillery	Longue portée
+Tres fragile	2	Canon		Inflige de bon degat en Blunt de tres loin, mais incapable de frapper les unités proche ou de riposter
+Muscari	Centaur	Equilibré
+Flanquage
+Mobile
+Durable	7	Lance	Unité pour contourner la frontline et frapper les unités fragiles
+	Wingrider	Tres rapide
 Fragile
 Degat lourd
-Critique	9	Epée	Unité vulnerable utilisé pour flank, a la resistance magique elevé
-Techie	Support
+Volant	7	Epée	Unité vulnerable utilisé pour flank, a la resistance magique elevé
+	Infiltrator	Mobilité
+Evasion
+Degat	6	Griffe	Unité pour harceler ou finir un type d’unité en particulier en fonction du type d’arme equipé
+Plasmoid	Punisher	CaC magique
+Durable	5	Fléau	Frontliner destiné a punir l’absence de resistance magique/percer la ligne de cuirassé ennemi
+	Sparker	Degat magique Fragile	5	Manipulateur	Inflige de lourd degat magique 
+	Techie	Support
 Applique debuff
-Magique	6	Projecteur	Unité au mana elevé pour abuser des skills de support et capable de debuff les ennemis magiquement
-Outlander	Durable
-Critique
-Peu precis
-mobile	7	Hache	Classe de flank pour crit avec peu de chance de toucher
-destiné a frapper les autres unités lente
+Magique	5	Projecteur	Unité au mana elevé pour abuser des skills de support et capable de debuff les ennemis magiquement
+
+
+
+
+	
+	
+	
+
+
+	
+
 				
 
 
