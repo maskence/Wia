@@ -92,14 +92,16 @@
             //         enemyPhase | enemyMoving
             units:       [],    // { eventId, team, move, moved, alive, battler }
             activeUnit:  null,
-            moveTiles:   [],    // [{ x, y }]
-            moveParents: {},    // "x,y" -> { x, y, dir }
-            attackTiles: [],    // [{ x, y, unit }]
+            moveTiles:        [],   // [{ x, y }]
+            moveParents:      {},   // "x,y" -> { x, y, dir }
+            attackTiles:      [],   // [{ x, y, unit }] — enemies attackable right now
+            attackZoneTiles:  [],   // [{ x, y }] — full red zone (Minkowski sum)
             emptySlotIds: [],   // ally deployment slots with no party member
-            previewUnit:        null, // enemy being previewed (player phase)
-            previewMoveTiles:   [],
-            previewMoveParents: {},
-            previewAttackTiles: [],
+            previewUnit:             null,
+            previewMoveTiles:        [],
+            previewMoveParents:      {},
+            previewAttackTiles:      [],
+            previewAttackZoneTiles:  [],
             enemyQueue:  [],    // enemies still to act this phase
             enemyTimer:  0,
             pendingAttackTarget: null,  // queued auto-attack (Fire Emblem click flow)
@@ -235,33 +237,60 @@
     }
 
     // =========================================================================
-    // Attack tiles: adjacent tiles containing a live opposing unit
+    // Weapon range
     // =========================================================================
 
+    // Reads <range:X> or <range:X-Y> from a weapon/actor note. Default: {min:1, max:1}
+    function getWeaponRange(battler) {
+        let note = null;
+        if (battler.isActor()) {
+            const weapons = battler.weapons();
+            if (weapons.length > 0) note = weapons[0].note;
+        } else {
+            const w = getEnemyWeapon(battler);
+            if (w) note = w.note;
+        }
+        if (note) {
+            const m2 = note.match(/<range:(\d+)-(\d+)>/i);
+            if (m2) return { min: parseInt(m2[1]), max: parseInt(m2[2]) };
+            const m1 = note.match(/<range:(\d+)>/i);
+            if (m1) return { min: parseInt(m1[1]), max: parseInt(m1[1]) };
+        }
+        return { min: 1, max: 1 };
+    }
+
+    function inWeaponRange(battler, dx, dy) {
+        const dist  = Math.abs(dx) + Math.abs(dy);
+        const range = getWeaponRange(battler);
+        return dist >= range.min && dist <= range.max;
+    }
+
+    // =========================================================================
+    // Attack tiles
+    // =========================================================================
+
+    // Enemies attackable from the unit's current position.
     function buildAttackTiles(unit) {
         const s  = getState();
         const ev = $gameMap.event(unit.eventId);
-        if (!ev) return [];
+        if (!ev || !canAttack(unit)) return [];
         const tiles = [];
-        for (const dir of DIRS) {
-            const tx = ev.x + DIR_DX[dir];
-            const ty = ev.y + DIR_DY[dir];
-            const target = s.units.find(u => {
-                if (!u.alive || u.team === unit.team) return false;
-                const tev = $gameMap.event(u.eventId);
-                return tev && tev.x === tx && tev.y === ty;
-            });
-            if (target) tiles.push({ x: tx, y: ty, unit: target });
+        for (const u of s.units) {
+            if (!u.alive || u.team === unit.team) continue;
+            const uev = $gameMap.event(u.eventId);
+            if (!uev) continue;
+            if (inWeaponRange(unit.battler, uev.x - ev.x, uev.y - ev.y))
+                tiles.push({ x: uev.x, y: uev.y, unit: u });
         }
         return tiles;
     }
 
-    // All opposing units reachable from any tile in the given parents map.
-    // Used both for the selectMove overlay and for enemy previews.
+    // All opposing units attackable from any tile in the given parents map.
+    // Used for the selectMove overlay and enemy previews.
     function buildRangeAttackTilesFrom(unit, parents) {
         const s  = getState();
         const ev = $gameMap.event(unit.eventId);
-        if (!ev) return [];
+        if (!ev || !canAttack(unit)) return [];
         const reachableKeys = new Set(Object.keys(parents));
         reachableKeys.add(`${ev.x},${ev.y}`);
         const result = [];
@@ -269,12 +298,44 @@
             if (!u.alive || u.team === unit.team) continue;
             const uev = $gameMap.event(u.eventId);
             if (!uev) continue;
-            const inRange = DIRS.some(dir =>
-                reachableKeys.has(`${uev.x + DIR_DX[dir]},${uev.y + DIR_DY[dir]}`)
-            );
+            const inRange = [...reachableKeys].some(key => {
+                const [kx, ky] = key.split(",").map(Number);
+                return inWeaponRange(unit.battler, uev.x - kx, uev.y - ky);
+            });
             if (inRange) result.push({ x: uev.x, y: uev.y, unit: u });
         }
         return result;
+    }
+
+    // Full attack zone via Minkowski sum: for every reachable tile, expand by
+    // weapon range ring [min, max]. Returns all tiles that can be targeted.
+    function buildRangeZone(unit, parents) {
+        const ev = $gameMap.event(unit.eventId);
+        if (!ev || !canAttack(unit)) return [];
+
+        const range = getWeaponRange(unit.battler);
+        const reachableKeys = new Set(Object.keys(parents));
+        reachableKeys.add(`${ev.x},${ev.y}`);
+
+        const resultSet = new Set();
+        for (const key of reachableKeys) {
+            const [px, py] = key.split(",").map(Number);
+            for (let dist = range.min; dist <= range.max; dist++) {
+                for (let dx = -dist; dx <= dist; dx++) {
+                    const rem = dist - Math.abs(dx);
+                    const candidates = rem === 0
+                        ? [[px + dx, py]]
+                        : [[px + dx, py + rem], [px + dx, py - rem]];
+                    for (const [tx, ty] of candidates) {
+                        if ($gameMap.isValid(tx, ty)) resultSet.add(`${tx},${ty}`);
+                    }
+                }
+            }
+        }
+        return [...resultSet].map(k => {
+            const [x, y] = k.split(",").map(Number);
+            return { x, y };
+        });
     }
 
     // Returns the best tile adjacent to `enemy` that the unit can reach
@@ -286,27 +347,23 @@
         const tev = $gameMap.event(enemy.eventId);
         if (!ev || !tev) return null;
 
-        // Use parents keys (full set) so enemies reachable via friendly tiles are found
         const reachableKeys = new Set(Object.keys(s.moveParents));
         reachableKeys.add(`${ev.x},${ev.y}`);
 
         const candidates = [];
-        for (const dir of DIRS) {
-            const ax = tev.x + DIR_DX[dir];
-            const ay = tev.y + DIR_DY[dir];
-            if (!reachableKeys.has(`${ax},${ay}`)) continue;
-            // Can't land on a tile already occupied by another unit
+        for (const key of reachableKeys) {
+            const [kx, ky] = key.split(",").map(Number);
+            if (!inWeaponRange(unit.battler, tev.x - kx, tev.y - ky)) continue;
             const occ = s.units.find(u => {
                 if (u === unit || !u.alive) return false;
                 const uev = $gameMap.event(u.eventId);
-                return uev && uev.x === ax && uev.y === ay;
+                return uev && uev.x === kx && uev.y === ky;
             });
-            if (!occ) candidates.push({ x: ax, y: ay });
+            if (!occ) candidates.push({ x: kx, y: ky });
         }
 
         if (!candidates.length) return null;
 
-        // Prefer the unit's current tile if it's already adjacent (no walk needed)
         const stay = candidates.find(c => c.x === ev.x && c.y === ev.y);
         return { tile: stay || candidates[0], stayInPlace: !!stay };
     }
@@ -342,6 +399,11 @@
                                moved: false, alive: true, battler, origImage });
             } else {
                 const battler = new Game_Enemy(tags.enemyId, 0, 0);
+                // Resolve weapon from event note (not enemy DB) so each event can have its own weapon
+                const wm = (ev.event().note || "").match(/<weapon:([^>]+)>/i);
+                battler._equippedWeapon = wm
+                    ? ($dataWeapons.find(w => w && w.name === wm[1].trim()) || null)
+                    : null;
                 const origImage = { name: ev.characterName(), index: ev.characterIndex() };
                 const sprite = enemySprite(battler);
                 if (sprite) ev.setImage(sprite.name, sprite.index);
@@ -393,10 +455,11 @@
 
     function clearPreview() {
         const s = getState();
-        s.previewUnit        = null;
-        s.previewMoveTiles   = [];
-        s.previewMoveParents = {};
-        s.previewAttackTiles = [];
+        s.previewUnit             = null;
+        s.previewMoveTiles        = [];
+        s.previewMoveParents      = {};
+        s.previewAttackTiles      = [];
+        s.previewAttackZoneTiles  = [];
     }
 
     function selectUnit(unit) {
@@ -404,9 +467,10 @@
         clearPreview();
         s.activeUnit  = unit;
         const { tiles, parents } = buildReachable(unit);
-        s.moveTiles   = tiles;
-        s.moveParents = parents;
-        s.attackTiles = buildRangeAttackTilesFrom(unit, parents);
+        s.moveTiles        = tiles;
+        s.moveParents      = parents;
+        s.attackTiles      = buildRangeAttackTilesFrom(unit, parents);
+        s.attackZoneTiles  = buildRangeZone(unit, parents);
         s.phase = "selectMove";
         bump();
     }
@@ -414,9 +478,10 @@
     function cancelSelect() {
         const s = getState();
         s.activeUnit  = null;
-        s.moveTiles   = [];
-        s.moveParents = {};
-        s.attackTiles = [];
+        s.moveTiles       = [];
+        s.moveParents     = {};
+        s.attackTiles     = [];
+        s.attackZoneTiles = [];
         s.pendingAttackTarget = null;
         s.phase = "selectUnit";
         bump();
@@ -463,9 +528,10 @@
         const s = getState();
         if (s.activeUnit) s.activeUnit.moved = true;
         s.activeUnit  = null;
-        s.moveTiles   = [];
-        s.moveParents = {};
-        s.attackTiles = [];
+        s.moveTiles       = [];
+        s.moveParents     = {};
+        s.attackTiles     = [];
+        s.attackZoneTiles = [];
         s.pendingAttackTarget = null;
 
         const allMoved = s.units.filter(u => u.team === "ally" && u.alive).every(u => u.moved);
@@ -481,9 +547,16 @@
     // Combat: damage
     // =========================================================================
 
-    // Returns the weapon triangle category (ELEM_SLASH/PIERCE/BLUNT) or null
+    // Returns the weapon triangle category (ELEM_SLASH/PIERCE/BLUNT) or null.
+    // For enemies, reads from the DB weapon entry's traits if one is set.
     function getWeaponCategory(battler) {
-        const elems = battler.attackElements();
+        let elems;
+        if (!battler.isActor()) {
+            const w = getEnemyWeapon(battler);
+            elems = w ? w.traits.filter(t => t.code === 31).map(t => t.dataId) : battler.attackElements();
+        } else {
+            elems = battler.attackElements();
+        }
         if (elems.includes(ELEM_SLASH))  return ELEM_SLASH;
         if (elems.includes(ELEM_PIERCE)) return ELEM_PIERCE;
         if (elems.includes(ELEM_BLUNT))  return ELEM_BLUNT;
@@ -502,17 +575,20 @@
 
     const CATEGORY_NAME = { [ELEM_SLASH]: "Slash", [ELEM_PIERCE]: "Pierce", [ELEM_BLUNT]: "Blunt" };
 
+    // Returns the $dataWeapons entry assigned to this enemy battler at combat start, or null.
+    function getEnemyWeapon(battler) {
+        return battler._equippedWeapon || null;
+    }
+
     function getWeaponName(battler) {
         if (battler.isActor()) {
             const weapons = battler.weapons();
             return weapons.length > 0 ? weapons[0].name : "Unarmed";
         }
-        const m = battler.enemy().note.match(/<weapon:([^>]+)>/i);
-        return m ? m[1] : "Claws";
+        const w = getEnemyWeapon(battler);
+        return w ? w.name : null;
     }
 
-    // Returns the weapon hit value from <hit:X> note on the equipped weapon (actors)
-    // or on the enemy DB entry. Falls back to 75 (actors) / 70 (enemies).
     function getWeaponHit(battler) {
         if (battler.isActor()) {
             const weapons = battler.weapons();
@@ -522,8 +598,17 @@
             }
             return 75;
         }
-        const m = battler.enemy().note.match(/<hit:(\d+)>/i);
-        return m ? parseInt(m[1]) : 70;
+        const w = getEnemyWeapon(battler);
+        if (w) {
+            const m = w.note.match(/<hit:(\d+)>/i);
+            if (m) return parseInt(m[1]);
+        }
+        return 0;
+    }
+
+    function canAttack(unit) {
+        if (unit.battler.isActor()) return true;
+        return getEnemyWeapon(unit.battler) !== null;
     }
 
     // Fire Emblem hit formula:
@@ -542,10 +627,11 @@
         const ab  = attacker.battler, db = defender.battler;
         const tri = weaponTriangle(ab, db);  // +1, -1, or 0 from attacker's perspective
 
+        const defCanAttack = canAttack(defender);
         const atkDmg  = Math.max(0, ab.atk - db.def + tri * TRIANGLE_DMG_BONUS);
-        const defDmg  = Math.max(0, db.atk - ab.def - tri * TRIANGLE_DMG_BONUS);
+        const defDmg  = defCanAttack ? Math.max(0, db.atk - ab.def - tri * TRIANGLE_DMG_BONUS) : null;
         const atkHit  = calcHitChance(attacker, defender);
-        const defHit  = calcHitChance(defender, attacker);
+        const defHit  = defCanAttack ? calcHitChance(defender, attacker) : null;
 
         const makeAction = (b) => {
             const a = new Game_Action(b);
@@ -600,8 +686,8 @@
         const hit     = applyHit(attacker, defender);
         let msg       = hitLabel(attacker.battler.name(), defender.battler.name(), hit);
 
-        // Defender counter-attacks if still alive
-        if (hit.alive) {
+        // Defender counter-attacks if still alive and has a weapon
+        if (hit.alive && canAttack(defender)) {
             const counter = applyHit(defender, attacker);
             msg += `  |  ${hitLabel(defender.battler.name(), attacker.battler.name(), counter)}`;
         }
@@ -654,7 +740,7 @@
         s.activeUnit = enemy;
 
         // Already adjacent to an ally? Attack immediately without moving.
-        const adjTargets = buildAttackTiles(enemy);
+        const adjTargets = canAttack(enemy) ? buildAttackTiles(enemy) : [];
         if (adjTargets.length > 0) {
             executeAttack(enemy, adjTargets[0].unit);
             enemy.moved  = true;
@@ -708,19 +794,33 @@
         return nearest;
     }
 
-    // Returns the reachable tile closest to (targetX, targetY),
-    // only if it is strictly closer than the unit's current position.
+    // Returns the best reachable tile toward (targetX, targetY), respecting weapon range.
+    // Enemies with ranged weapons stop when they reach a tile in their range.
     function findBestTileToward(reachableTiles, targetX, targetY, movingUnit) {
         const ev      = $gameMap.event(movingUnit.eventId);
         const curDist = Math.abs(ev.x - targetX) + Math.abs(ev.y - targetY);
-        let best = null, bestDist = curDist;
+        const range   = getWeaponRange(movingUnit.battler);
+
+        // Already in attack range — don't move
+        if (curDist >= range.min && curDist <= range.max) return null;
+
+        let best = null, bestScore = Infinity;
 
         for (const tile of reachableTiles) {
-            if (occupantAt(tile.x, tile.y, movingUnit)) continue;  // can't land on occupied tile
-            const dist = Math.abs(tile.x - targetX) + Math.abs(tile.y - targetY);
-            if (dist < bestDist) { bestDist = dist; best = tile; }
+            if (occupantAt(tile.x, tile.y, movingUnit)) continue;
+            const dist  = Math.abs(tile.x - targetX) + Math.abs(tile.y - targetY);
+            // Score 0 if in range; otherwise distance from the nearest range boundary
+            const score = (dist >= range.min && dist <= range.max)
+                ? 0
+                : Math.min(Math.abs(dist - range.min), Math.abs(dist - range.max));
+            if (score < bestScore) { bestScore = score; best = tile; }
         }
-        return best;
+
+        // Only move if it actually improves the situation
+        const curScore = (curDist >= range.min && curDist <= range.max)
+            ? 0
+            : Math.min(Math.abs(curDist - range.min), Math.abs(curDist - range.max));
+        return bestScore < curScore ? best : null;
     }
 
     // =========================================================================
@@ -764,10 +864,11 @@
                     clearPreview();
                 } else {
                     const { tiles, parents } = buildReachable(enemy);
-                    s.previewUnit        = enemy;
-                    s.previewMoveTiles   = tiles;
-                    s.previewMoveParents = parents;
-                    s.previewAttackTiles = buildRangeAttackTilesFrom(enemy, parents);
+                    s.previewUnit            = enemy;
+                    s.previewMoveTiles       = tiles;
+                    s.previewMoveParents     = parents;
+                    s.previewAttackTiles     = buildRangeAttackTilesFrom(enemy, parents);
+                    s.previewAttackZoneTiles = buildRangeZone(enemy, parents);
                 }
                 bump();
                 return;
@@ -884,14 +985,14 @@
         const s = getState();
         if (!s.active) return;
 
-        for (const t of s.previewMoveTiles)   this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
-        for (const t of s.previewAttackTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
+        for (const t of s.previewAttackZoneTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
+        for (const t of s.previewMoveTiles)       this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
         if (s.previewUnit) {
             const pev = $gameMap.event(s.previewUnit.eventId);
             if (pev) this.bitmap.fillRect(pev.x * tw, pev.y * th, tw, th, COLOR_ACTIVE);
         }
-        for (const t of s.moveTiles)   this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
-        for (const t of s.attackTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
+        for (const t of s.attackZoneTiles) this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_ATTACK);
+        for (const t of s.moveTiles)       this.bitmap.fillRect(t.x * tw, t.y * th, tw, th, COLOR_MOVE);
 
         if (s.activeUnit) {
             const ev = $gameMap.event(s.activeUnit.eventId);
@@ -1143,18 +1244,19 @@
         // Row 2 — DMG / HIT
         this.drawText(`DMG  ${p.atkDmg}`, 0, lh * 2, mid * 0.55, "left");
         this.drawText(`HIT  ${p.atkHit}%`, mid * 0.55, lh * 2, mid * 0.45, "left");
-        this.drawText(`${p.defDmg}  DMG`, mid + 4, lh * 2, mid * 0.55, "right");
-        this.drawText(`${p.defHit}%  HIT`, W - mid * 0.45, lh * 2, mid * 0.45, "right");
+        this.drawText(p.defDmg !== null ? `${p.defDmg}  DMG` : "—", mid + 4, lh * 2, mid - 4, "right");
 
         // Row 3 — CRIT / weapon
         this.drawText(`CRIT  ${p.atkCrit}%`, 0, lh * 3, mid * 0.55, "left");
         this.changeTextColor(ColorManager.systemColor());
-        this.drawText(p.atkWeapon, mid * 0.55, lh * 3, mid * 0.45, "left");
+        this.drawText(p.atkWeapon || "Unarmed", mid * 0.55, lh * 3, mid * 0.45, "left");
         this.resetTextColor();
-        this.drawText(`${p.defCrit}%  CRIT`, mid + 4, lh * 3, mid * 0.55, "right");
-        this.changeTextColor(ColorManager.systemColor());
-        this.drawText(p.defWeapon, W - mid * 0.45, lh * 3, mid * 0.45, "right");
-        this.resetTextColor();
+        if (p.defDmg !== null) {
+            this.drawText(`${p.defCrit}%  CRIT`, mid + 4, lh * 3, mid * 0.55, "right");
+            this.changeTextColor(ColorManager.systemColor());
+            this.drawText(p.defWeapon || "Unarmed", W - mid * 0.45, lh * 3, mid * 0.45, "right");
+            this.resetTextColor();
+        }
     };
 
     // =========================================================================
@@ -1330,7 +1432,7 @@
                 const ev = $gameMap.event(s.activeUnit.eventId);
                 if (ev && !ev._moveRouteForcing && !ev.isMoving()) {
                     setUnitsThrough(false, "enemy");
-                    const adj = buildAttackTiles(s.activeUnit);
+                    const adj = canAttack(s.activeUnit) ? buildAttackTiles(s.activeUnit) : [];
                     if (adj.length > 0) executeAttack(s.activeUnit, adj[0].unit);
                     s.activeUnit.moved = true;
                     s.activeUnit = null;
